@@ -6,11 +6,12 @@ Signed builds of the extension are published to the AWS DuckDB extension reposit
 repository once, by its host name, then install from it:
 
 ```sql
-CREATE EXTENSION REPOSITORY aws.amazon.com;
+CREATE EXTENSION REPOSITORY IF NOT EXISTS aws.amazon.com;
 INSTALL redshift FROM aws.amazon.com;
 ```
 
-Registering it is one-time setup for each user on a machine.
+Registering it is one-time setup for each user on a machine. Without `IF NOT EXISTS`, registering it
+again fails with "already exists".
 
 When you register it, DuckDB reads the repository's address from `aws.amazon.com`, then the signing
 keys the repository publishes, both over HTTPS. It keeps the keys with the repository for your
@@ -34,9 +35,8 @@ Load the extension in each session before you attach a target:
 LOAD redshift FROM aws.amazon.com;
 ```
 
-An `ATTACH` of a Serverless workgroup's long-form ARN ([Attaching to Redshift](attaching.md)) needs no
-`LOAD`: DuckDB's `aws` extension loads `redshift` from `aws.amazon.com` for it. Every other form
-needs the `LOAD` first.
+You can skip the `LOAD` if the `aws` core extension is already loaded and you installed this
+extension from `aws.amazon.com`: the `aws` extension then loads it for you.
 
 A plain `LOAD redshift` does not find an extension installed from an added repository: the `LOAD`
 must name the repository.

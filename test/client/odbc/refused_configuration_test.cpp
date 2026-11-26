@@ -9,7 +9,6 @@
 
 #include "../interface/scoped_environment_variable.hpp"
 #include "fake_driver_fixture.hpp"
-#include "settings_shape.hpp"
 #include "thrown.hpp"
 
 #include <string>
@@ -56,8 +55,9 @@ Thrown TargetRefusal(const std::string &reason) {
 	return Thrown {ExceptionType::INVALID_INPUT, "Invalid Redshift target: " + reason};
 }
 
-//! The public build's refusal of every Serverless workgroup with no account.
-const Thrown PUBLIC_ACCOUNTLESS_REFUSAL = TargetRefusal("a Serverless workgroup needs the account that owns it");
+//! The refusal of every Serverless workgroup with no account but the reserved one.
+const Thrown OTHER_ACCOUNTLESS_REFUSAL =
+    TargetRefusal("the only Serverless workgroup reached without an account is the express workgroup, express-default");
 
 } // namespace
 
@@ -165,25 +165,12 @@ TEST_CASE("An invalid workgroup, account ID or database never reaches the driver
 	                                                "without NUL, an ASCII control character or '}'"});
 }
 
-TEST_CASE("A Serverless workgroup with no account that the target hook does not accept never reaches the driver",
-          "[odbc]") {
-	// Refused by either build's settings: the public build's refuse every one, and a preview
-	// implementation's every one the target hook does not accept. The public words
-	// come exactly when the configure expects no preview settings, so a wrong selection fails here.
+TEST_CASE("A Serverless workgroup with no account other than the reserved one never reaches the driver", "[odbc]") {
 	auto config = redshift_test::UsEast1Config();
 	config.account_id.clear();
-	const auto thrown = RefusalBeforeTheDriver(config);
-	CHECK(thrown.type == ExceptionType::INVALID_INPUT);
-	CHECK((thrown == PUBLIC_ACCOUNTLESS_REFUSAL) == !REDSHIFT_TEST_ACCOUNTLESS_PREVIEW);
-}
-
-TEST_CASE("Without the preview settings, no Serverless workgroup with no account reaches the driver",
-          redshift_test::PUBLIC_SETTINGS_TAGS) {
-	auto config = redshift_test::UsEast1Config();
-	config.account_id.clear();
-	CHECK(RefusalBeforeTheDriver(config) == PUBLIC_ACCOUNTLESS_REFUSAL);
+	CHECK(RefusalBeforeTheDriver(config) == OTHER_ACCOUNTLESS_REFUSAL);
 	config.database = "sales";
-	CHECK(RefusalBeforeTheDriver(config) == PUBLIC_ACCOUNTLESS_REFUSAL);
+	CHECK(RefusalBeforeTheDriver(config) == OTHER_ACCOUNTLESS_REFUSAL);
 }
 
 TEST_CASE("A refused region, profile or target is refused as such when the trust search would also fail", "[odbc]") {

@@ -60,7 +60,8 @@ RedshiftConfigOptions ReadRedshiftAttachOptions(const string &handle, const stri
 //! ATTACH into this extension's own forms first (redshift_attach_aws_forms.hpp). Opens no connection to Redshift.
 //!
 //! The configuration passes ValidateRedshiftOptions (redshift_config_options.hpp): one credential source,
-//! SECRET or CREDENTIAL_PROVIDER, and the target rules. It must name a target. With SECRET, the AWS
+//! SECRET or CREDENTIAL_PROVIDER, and the target rules; with no target, ACCOUNT_ID or DATABASE it takes
+//! RESERVED_ACCOUNTLESS_WORKGROUP (ApplyTargetDefaults). With SECRET, the AWS
 //! secret is then read once (redshift_aws_secret.hpp): its credentials are checked and dropped, and
 //! its region is the fallback for REGION after the path, and the last one unless the translation
 //! falls back further. The secret is looked up through DuckDB's secret manager,
@@ -70,12 +71,11 @@ RedshiftConfigOptions ReadRedshiftAttachOptions(const string &handle, const stri
 //!
 //! Throws an InvalidConfigurationException that names `handle` for a path of another form, a path
 //! beside target options, an empty SECRET, a configuration ValidateRedshiftOptions refuses, one
-//! without a target, a region that neither REGION, the path nor the AWS secret gives, and an AWS
-//! secret that is missing, of another type or holds no key ID or secret key, and for what
-//! TranslateAwsForms refuses. The aws extension's
-//! default secret is also refused while its default credentials are off, and when its lookup answers
-//! nothing or another aws secret answers it. An empty `handle`, a name DuckDB derived from the path,
-//! is not named: the refusal says an AS name would be shown.
+//! that still names no target (DATABASE alone), a region that neither REGION, the path nor the AWS secret gives, and an
+//! AWS secret that is missing, of another type or holds no key ID or secret key, and for what TranslateAwsForms
+//! refuses. The aws extension's default secret is also refused while its default credentials are off, and when its
+//! lookup answers nothing or another aws secret answers it. An empty `handle`, a name DuckDB derived from the path, is
+//! not named: the refusal says an AS name would be shown.
 RedshiftConfig ResolveRedshiftAttachConfig(ClientContext &context, const string &handle, const string &path,
                                            const RedshiftConfigOptions &attach_options,
                                            optional_ptr<const string> secret_name, const AwsFormOptions &aws_forms);

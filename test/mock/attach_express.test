@@ -1,0 +1,212 @@
+# name: test/mock/attach_express.test
+# description: ATTACH forms that reach the Express workgroup, express-default, end to end against the mock client: the empty path with no target, WORKGROUP 'express-default' without ACCOUNT_ID, beside each credential provider and the ignored options, and the refusals beside them
+# group: [mock]
+
+require-env REDSHIFT_TEST_CLIENT mock
+
+require redshift
+
+# The values a resolved configuration holds are checked by cpp/test_accountless_workgroup.cpp; this
+# file checks each form from SQL. Each ATTACH below opens its session, and the mock logs the target
+# it opened at debug level, so each form's target is read back from duckdb_logs: the reserved
+# workgroup with no account, endpoint label, port or database. SECRET is left to the C++ tests: this
+# build registers no aws or s3 secret type.
+statement ok
+CALL enable_logging(level = 'debug');
+
+# ---------------------------------------------------------------------------
+# Each form that names no account reaches express-default.
+# ---------------------------------------------------------------------------
+
+# No target, with each credential provider.
+statement ok
+ATTACH '' AS rs_none (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
+
+statement ok
+ATTACH '' AS rs_none_profile (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER profile, PROFILE 'analytics');
+
+# The region an ATTACH names is the one it reaches, whatever the form.
+statement ok
+ATTACH '' AS rs_none_west (TYPE redshift, REGION 'eu-west-1', CREDENTIAL_PROVIDER aws_default_chain);
+
+# WORKGROUP 'express-default' without ACCOUNT_ID, the option name in any letter case.
+statement ok
+ATTACH '' AS rs_named (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, workgroup 'express-default');
+
+statement ok
+ATTACH '' AS rs_named_profile (TYPE redshift, Region 'us-east-1', Credential_Provider 'profile', Profile 'analytics', WORKGROUP 'express-default');
+
+# The postgres extension's options and DURATION_SECONDS are ignored beside the empty path with no
+# target too, so an ATTACH written for the aws extension still reaches Express.
+statement ok
+ATTACH '' AS rs_ignored (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, SCHEMA 'public', ISOLATION_LEVEL 'serializable', USE_TEXT_PROTOCOL true, DURATION_SECONDS 900);
+
+# An access mode is no target, so READ_WRITE beside no target still reaches Express.
+statement ok
+ATTACH '' AS rs_read_write (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, READ_WRITE);
+
+query I
+SELECT database_name FROM duckdb_databases() WHERE type = 'redshift' ORDER BY database_name;
+----
+rs_ignored
+rs_named
+rs_named_profile
+rs_none
+rs_none_profile
+rs_none_west
+rs_read_write
+
+# Each opened its session to express-default, with the credential source it was given: two
+# profile handles, four default-chain handles in us-east-1 and one in eu-west-1.
+query III
+SELECT count(*) FILTER (WHERE message = 'redshift mock: opened a connection to region us-east-1, profile analytics, workgroup express-default'),
+       count(*) FILTER (WHERE message = 'redshift mock: opened a connection to region us-east-1, workgroup express-default'),
+       count(*) FILTER (WHERE message = 'redshift mock: opened a connection to region eu-west-1, workgroup express-default')
+FROM duckdb_logs WHERE log_level = 'DEBUG';
+----
+2	4	1
+
+# No form here opened a connection that names an account, a label, a port or a database.
+query I
+SELECT count(*) FROM duckdb_logs
+WHERE log_level = 'DEBUG' AND message LIKE 'redshift mock: opened a connection to %'
+  AND (message LIKE '%, account %' OR message LIKE '%, endpoint label %' OR message LIKE '%, port %' OR message LIKE '%, database %');
+----
+0
+
+# A handle that reached Express runs redshift_query like any other.
+query I
+SELECT c0 FROM redshift_query('rs_none', 'rows=1 types=int8');
+----
+0
+
+query I
+SELECT c0 FROM redshift_query('rs_named_profile', 'rows=1 types=int8');
+----
+0
+
+statement ok
+DETACH rs_none_profile;
+
+statement ok
+DETACH rs_none_west;
+
+statement ok
+DETACH rs_named;
+
+statement ok
+DETACH rs_named_profile;
+
+statement ok
+DETACH rs_ignored;
+
+statement ok
+DETACH rs_read_write;
+
+# ---------------------------------------------------------------------------
+# ATTACH OR REPLACE resolves again, to Express or away from it.
+# ---------------------------------------------------------------------------
+
+statement ok
+ATTACH '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'wg', ACCOUNT_ID '012345678901');
+
+statement ok
+CALL truncate_duckdb_logs();
+
+statement ok
+ATTACH OR REPLACE '' AS rs_replace (TYPE redshift, REGION 'us-west-2', CREDENTIAL_PROVIDER aws_default_chain);
+
+statement ok
+ATTACH OR REPLACE '' AS rs_replace (TYPE redshift, REGION 'us-west-2', CREDENTIAL_PROVIDER aws_default_chain, CLUSTER 'etl');
+
+query II
+SELECT bool_or(message = 'redshift mock: opened a connection to region us-west-2, workgroup express-default'),
+       bool_or(message = 'redshift mock: opened a connection to region us-west-2, cluster etl')
+FROM duckdb_logs WHERE log_level = 'DEBUG';
+----
+true	true
+
+# A replacement that names no target but gives DATABASE is refused, and the handle stays.
+statement error
+ATTACH OR REPLACE '' AS rs_replace (TYPE redshift, REGION 'us-west-2', CREDENTIAL_PROVIDER aws_default_chain, DATABASE 'dev');
+----
+Cannot attach rs_replace: Missing target
+
+query I
+SELECT count(*) FROM duckdb_databases() WHERE database_name = 'rs_replace';
+----
+1
+
+statement ok
+DETACH rs_replace;
+
+# ---------------------------------------------------------------------------
+# What stays refused beside a form that names no account.
+# ---------------------------------------------------------------------------
+
+# Every open so far is logged; from here, none should be.
+statement ok
+CALL truncate_duckdb_logs();
+
+# No target and no REGION: the region is never inferred, Express's included.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, CREDENTIAL_PROVIDER aws_default_chain);
+----
+Cannot attach rs_bad: Missing required parameter 'REGION': the AWS region of the target Redshift
+
+# No target and no credential source: CREDENTIAL_PROVIDER has no default.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1');
+----
+Cannot attach rs_bad: Missing required parameter 'CREDENTIAL_PROVIDER'
+
+# DBNAME is DATABASE: alone, it names no target.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, DBNAME 'dev');
+----
+Cannot attach rs_bad: Missing target
+
+# ACCOUNT_ID alone names no workgroup.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, ACCOUNT_ID '012345678901');
+----
+Cannot attach rs_bad: Invalid parameter 'ACCOUNT_ID': it is only valid with WORKGROUP
+
+# Express's database is fixed, so DATABASE and DBNAME are refused beside WORKGROUP 'express-default'.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'express-default', DATABASE 'dev');
+----
+Cannot attach rs_bad: Invalid parameter 'DATABASE': it is not valid with a WORKGROUP given without ACCOUNT_ID, whose database is fixed
+
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'express-default', DBNAME 'dev');
+----
+Cannot attach rs_bad: Invalid parameter 'DATABASE': it is not valid with a WORKGROUP given without ACCOUNT_ID, whose database is fixed
+
+# The name is matched exactly: another letter case is an ordinary workgroup, which needs ACCOUNT_ID.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'Express-Default');
+----
+Cannot attach rs_bad: Missing required parameter 'ACCOUNT_ID'
+
+# HOST and PORT beside the empty path are refused: Express has no endpoint for them to repeat.
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, HOST 'express-default.express.us-east-1.redshift-serverless.amazonaws.com');
+----
+Cannot attach rs_bad: Invalid parameter 'HOST': give the endpoint, and its port, as the path instead
+
+statement error
+ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, PORT 5439);
+----
+Cannot attach rs_bad: Invalid parameter 'PORT': give the endpoint, and its port, as the path instead
+
+# None of the refusals left a handle or opened a connection.
+query I
+SELECT count(*) FROM duckdb_databases() WHERE database_name = 'rs_bad';
+----
+0
+
+query I
+SELECT count(*) FROM duckdb_logs WHERE log_level = 'DEBUG' AND message LIKE 'redshift mock: opened a connection to %';
+----
+0

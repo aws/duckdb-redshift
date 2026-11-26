@@ -38,60 +38,6 @@ if(NOT REDSHIFT_DRIVER MATCHES "^(embedded|none)$")
   message(FATAL_ERROR "REDSHIFT_DRIVER must be 'embedded' or 'none', got '${REDSHIFT_DRIVER}'")
 endif()
 
-# Preview implementations. A neutral hook has a refusing default in its layer's own directory and
-# may have a preview implementation, with its tests, in a preview directory, which the public tree
-# does not carry. Exactly one of the two is
-# compiled, chosen at configure time by whether the preview directory exists, with no setting;
-# nothing selects between them at run time. Each hook is chosen on its own. The Makefile's test_mock
-# and test_client build the public shape from a copy of a tree without the preview directories.
-
-# redshift_select_hook(<list> DEFAULT <file> PREVIEW <file>) appends the file this build compiles
-# for one hook to <list>. The pair is named
-# explicitly rather than found by file name: where the preview file's directory exists, the file
-# must too, so a misnamed or missing preview fails the configure instead of quietly compiling the
-# refusing default. Where the directory is absent, as in the public tree, the default is
-# compiled.
-function(redshift_select_hook list_var)
-  cmake_parse_arguments(HOOK "" "DEFAULT;PREVIEW" "" ${ARGN})
-  if(NOT HOOK_DEFAULT
-     OR NOT HOOK_PREVIEW
-     OR HOOK_UNPARSED_ARGUMENTS)
-    message(FATAL_ERROR "redshift_select_hook(<list> DEFAULT <file> PREVIEW <file>), got: ${ARGN}")
-  endif()
-  get_filename_component(preview_dir "${HOOK_PREVIEW}" DIRECTORY)
-  if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${preview_dir}")
-    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${HOOK_PREVIEW}")
-      message(FATAL_ERROR "redshift: ${preview_dir}/ exists but has no ${HOOK_PREVIEW}, the preview "
-                          "implementation paired with ${HOOK_DEFAULT}")
-    endif()
-    set(file ${HOOK_PREVIEW})
-  else()
-    set(file ${HOOK_DEFAULT})
-  endif()
-  set(${list_var}
-      ${${list_var}} ${file}
-      PARENT_SCOPE)
-endfunction()
-
-# Preview test sources join the suite of the part they test, the mock suite or the client suite,
-# each area listing its files in its own sources.cmake, where the tree carries them.
-macro(redshift_include_preview_tests area)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/preview/${area}/sources.cmake")
-    include(test/preview/${area}/sources.cmake)
-  endif()
-endmacro()
-# Preview implementations include what they share, such as redshift_preview_target.hpp, from
-# their own directory. Only the mock suite's preview tests include it from elsewhere, so only that
-# suite has the preview directory on its include path, and only in a tree that carries it: the two shapes
-# differ in no other source's compile flags.
-if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/preview")
-  set(PREVIEW_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/preview)
-  message(STATUS "redshift: src/preview/ present, compiling its preview implementations")
-else()
-  set(PREVIEW_INCLUDE_DIR)
-  message(STATUS "redshift: no src/preview/, compiling every hook's default")
-endif()
-
 # Each area lists its own files in its own sources.cmake, so a change adds source files only in
 # its own directory and never edits this file for that.
 if(REDSHIFT_CLIENT STREQUAL "mock")
@@ -138,9 +84,6 @@ set(EXTENSION_SOURCES
     src/storage/redshift_connection_ownership.cpp
     src/storage/redshift_transaction.cpp
     ${REDSHIFT_CLIENT_SOURCES})
-# The target hook: whether a WORKGROUP without ACCOUNT_ID is accepted (redshift_target_hook.hpp).
-redshift_select_hook(EXTENSION_SOURCES DEFAULT src/redshift_target_hook_default.cpp PREVIEW
-                     src/preview/redshift_target_hook_preview.cpp)
 
 # Both targets are built from the same source list so the two cannot drift apart:
 # the static form links into a DuckDB binary for local testing, the loadable form is
@@ -157,6 +100,7 @@ build_loadable_extension(${TARGET_NAME} " " ${EXTENSION_SOURCES})
 # so it sits in no suite's own test directory.
 set(REDSHIFT_MOCK_TEST_SOURCES
     test/catch_main.cpp
+    test/mock/cpp/test_accountless_workgroup.cpp
     test/mock/cpp/test_attach_config.cpp
     test/mock/cpp/test_attach_handle.cpp
     test/mock/cpp/test_connect.cpp
@@ -167,23 +111,10 @@ set(REDSHIFT_MOCK_TEST_SOURCES
     test/mock/cpp/test_fence.cpp
     test/mock/cpp/test_log_sink.cpp
     test/mock/cpp/test_mock_transport.cpp
-    test/mock/cpp/test_preview_selection.cpp
     test/mock/cpp/test_sessions.cpp
     test/mock/cpp/test_transaction.cpp
     test/mock/cpp/test_transport_failures.cpp)
-# A test-only hook that shows the preview selection compiles the file it should, in both shapes.
-redshift_select_hook(REDSHIFT_MOCK_TEST_SOURCES DEFAULT test/mock/cpp/preview_probe_default.cpp PREVIEW
-                     test/preview/mock/preview_probe.cpp)
-# What the probe should report, worked out apart from redshift_select_hook: the preview where the
-# probe's preview directory exists, otherwise the default.
-if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/test/preview/mock")
-  set(REDSHIFT_PROBE_EXPECTED preview)
-else()
-  set(REDSHIFT_PROBE_EXPECTED default)
-endif()
-redshift_include_preview_tests(mock)
 add_executable(redshift_mock_tests EXCLUDE_FROM_ALL ${REDSHIFT_MOCK_TEST_SOURCES})
-target_compile_definitions(redshift_mock_tests PRIVATE REDSHIFT_PROBE_EXPECTED="${REDSHIFT_PROBE_EXPECTED}")
 # The version DuckDB gives this extension, from DuckDB's own variable (empty for a tree outside
 # git), so the version test compares Version() with it without naming the macro
 # redshift_extension.cpp reads.
@@ -191,10 +122,10 @@ string(TOUPPER ${TARGET_NAME} REDSHIFT_NAME_UPPERCASE)
 target_compile_definitions(
   redshift_mock_tests PRIVATE REDSHIFT_EXPECTED_VERSION="${DUCKDB_EXTENSION_${REDSHIFT_NAME_UPPERCASE}_EXT_VERSION}")
 # src/transport for the mock's test controls, included by name as "mock_transport.hpp", and
-# test/mock/cpp for the headers its preview counterparts share.
+# test/mock/cpp for the headers its tests share.
 target_include_directories(
   redshift_mock_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/catch ${CMAKE_CURRENT_SOURCE_DIR}/src/transport
-                              ${CMAKE_CURRENT_SOURCE_DIR}/test/mock/cpp ${PREVIEW_INCLUDE_DIR})
+                              ${CMAKE_CURRENT_SOURCE_DIR}/test/mock/cpp)
 # The CLI's own code, for test_connect_prompt.cpp's pin of the query its prompt sends while
 # CONNECT-ed. Named plainly: DuckDB defines duckdb_shell (BUILD_SHELL, on in every build this
 # repository makes) after this file is read, and CMake resolves a link name once every target exists,
@@ -255,7 +186,6 @@ if(REDSHIFT_CLIENT STREQUAL "odbc"
   if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/test/client/perf")
     include(test/client/perf/sources.cmake)
   endif()
-  redshift_include_preview_tests(client)
   # The driver loader's tests link its loader, which only the embedded build compiles; on Windows the suite
   # compiles the Windows loader's sources only where the extension does not link them
   # (REDSHIFT_DRIVER=none; test/client/driver/sources.cmake).

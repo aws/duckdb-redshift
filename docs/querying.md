@@ -48,7 +48,23 @@ SELECT * FROM redshift_query('rs', 'SELECT * FROM users WHERE city = $1 AND user
 Write no `?` in the SQL text, with or without `params`: the embedded driver rewrites each `?` it
 finds into a marker before Redshift sees the statement, inside a dollar-quoted string too, so
 `SELECT $$colou?r$$` returns `colou$1r`. Write a literal question mark as `chr(63)`. Pass untrusted
-values in `params`, never in the SQL text.
+values in `params`, never in the SQL text, and values an earlier query returned too.
+
+A program binds a value it holds through its DuckDB client API: it prepares the statement with a `?`
+in `params` and passes the value when it executes it. That `?` is DuckDB's, outside the Redshift SQL
+text. In Python:
+
+```python
+rows = con.execute(
+    "SELECT * FROM redshift_query('rs', 'SELECT * FROM users WHERE city = $1', params := [?])",
+    [city],
+).fetchall()
+```
+
+A JDBC `PreparedStatement` with `setString`, or `duckdb_bind_varchar` in the C API, does the same.
+Never write the value into a statement's text, a SQL `EXECUTE` of a prepared statement included. A
+statement with parameters is refused while CONNECT-ed
+([CONNECT and DISCONNECT](#connect-and-disconnect)), so run it outside CONNECT.
 
 NULL parameters are not supported: write `NULL` in the SQL instead.
 

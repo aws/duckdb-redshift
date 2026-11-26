@@ -18,17 +18,14 @@ override EXT_FLAGS += -DREDSHIFT_CLIENT=$(REDSHIFT_CLIENT)
 # the offline client tests). See CMakeLists.txt.
 REDSHIFT_DRIVER ?= embedded
 override EXT_FLAGS += -DREDSHIFT_DRIVER=$(REDSHIFT_DRIVER)
-# A tree compiles the preview implementations exactly where it carries their directory
-# (CMakeLists.txt), with no setting, and the suite targets run the preview tests where it carries
-# theirs. The public tree carries neither, so it builds and tests the public shape. A tree that
-# carries them tests that shape from PUBLIC_TREE, a copy of itself without them, with its own build
-# directory: test_mock and test_client run there first and then here, and
-# `make public_shape PUBLIC_TARGET=<target>` runs any target there.
-PREVIEW_DIRS := $(wildcard $(PROJ_DIR)src/preview $(PROJ_DIR)test/preview)
-PREVIEW_TESTS = $(if $(wildcard $(PROJ_DIR)test/preview),$(comma)$(TESTS_BASE_DIRECTORY)preview/*)
+# The public tree is the public shape. The internal tree also carries test/client/perf/ and its
+# internal build files, and tests that shape from PUBLIC_TREE, a copy of itself without them (the
+# list is in test/export-public-shape.sh), with its own build directory: test_mock and test_client
+# run there first and then here, and `make public_shape PUBLIC_TARGET=<target>` runs any target there. The copy script,
+# test/export-public-shape.sh, is internal too, so its presence (EXPORT_PUBLIC_SHAPE, below) is what
+# tells the two trees apart.
 # Where the public shape's copy is made.
 PUBLIC_TREE = build/public-shape/tree
-comma := ,
 # The variable that selects the end-to-end SQL tests (test/client/driver/sql/) is run-e2e.sh's alone, which
 # sets it on the unit tester's command line under `env -i`, in a process with no network. Here it is cleared
 # and not exported, whatever the caller's environment holds: a DUCKDB_REDSHIFT_TEST_E2E left set in a shell
@@ -136,13 +133,12 @@ else
 	@echo "test_export_public_shape: SKIP: test/export-public-shape.sh is not in this tree"
 endif
 
-# Runs PUBLIC_TARGET in the public shape: in PUBLIC_TREE, copied afresh, where this tree carries a
-# preview directory, and here where it carries none. Where it carries one, the copy script's test
-# runs first. The copy's first build is a full one; later ones rebuild what changed. The + marks the
+# Runs PUBLIC_TARGET in the public shape: in PUBLIC_TREE, copied afresh, where this tree carries the
+# copy script, and here where it does not. Where it does, the copy script's test runs first. The copy's first build is a full one; later ones rebuild what changed. The + marks the
 # lines a dry run still runs: the copy, so that the sub-make's dry run has a tree, and the sub-make,
 # which shares the jobserver.
 public_shape:
-ifneq ($(PREVIEW_DIRS),)
+ifneq ($(EXPORT_PUBLIC_SHAPE),)
 	$(MAKE) test_export_public_shape
 	+bash $(PROJ_DIR)test/export-public-shape.sh $(PROJ_DIR)
 	+$(MAKE) -C $(PUBLIC_TREE) $(PUBLIC_TARGET)
@@ -179,13 +175,13 @@ RUN_SELECTED = bash $(PROJ_DIR)test/run-selected.sh
 test_mock test_mock_shape test_mock_loadable test_mock_tsan: override REDSHIFT_TEST_CLIENT := mock
 test_client test_client_shape test_client_tsan test_driver: override REDSHIFT_TEST_CLIENT := odbc
 
-# Runs `$(1)` in the public shape (public_shape) and then, where this tree carries a preview
-# directory, here in the full tree's, and stops at the first that fails. The full tree goes last, so
+# Runs `$(1)` in the public shape (public_shape) and then, where this tree carries the copy script,
+# here in the full tree's, and stops at the first that fails. The full tree goes last, so
 # build/release is left in its shape, which `make test` and the pinned targets then find.
-# $(call each_preview_shape,<target>)
+# $(call each_shape,<target>)
 # The + marks it a recursive make, so the sub-makes share the jobserver.
-each_preview_shape = +@echo "==> $(1) in the public shape"; $(MAKE) public_shape PUBLIC_TARGET=$(1) && \
-	{ [ -z "$(PREVIEW_DIRS)" ] || { echo "==> $(1) in the full tree"; $(MAKE) $(1); }; }
+each_shape = +@echo "==> $(1) in the public shape"; $(MAKE) public_shape PUBLIC_TARGET=$(1) && \
+	{ [ -z "$(EXPORT_PUBLIC_SHAPE)" ] || { echo "==> $(1) in the full tree"; $(MAKE) $(1); }; }
 
 # The C++ suites are EXCLUDE_FROM_ALL, so a suite target builds the ones it runs by name: the
 # release build must not compile or link a test executable. A suite whose target has gone fails
@@ -195,17 +191,17 @@ each_preview_shape = +@echo "==> $(1) in the public shape"; $(MAKE) public_shape
 # $(call build_suite,<build directory>,<CMake config>,<target>)
 build_suite = cmake --build build/$(1) --config $(2) --target $(3)
 
-# The extension's C++ suite and its SQL tests, against the shared mock client, in each preview shape.
+# The extension's C++ suite and its SQL tests, against the shared mock client, in each shape.
 # Needs no driver or network. test_mock_shape runs them in this tree's shape alone.
 test_mock:
-	$(call each_preview_shape,test_mock_shape)
+	$(call each_shape,test_mock_shape)
 
 test_mock_shape: lint_tests
 	$(MAKE) release REDSHIFT_CLIENT=mock
 	$(MAKE) check_built_client_release REDSHIFT_CLIENT=mock
 	$(call build_suite,release,Release,redshift_mock_tests)
 	./build/release/extension/$(EXT_NAME)/redshift_mock_tests -w NoTests
-	$(RUN_SELECTED) ./build/release/$(TEST_PATH) "$(TESTS_BASE_DIRECTORY)mock/*$(PREVIEW_TESTS)"
+	$(RUN_SELECTED) ./build/release/$(TEST_PATH) "$(TESTS_BASE_DIRECTORY)mock/*"
 
 # The extension's C++ suite on a thread-sanitized mock build, once, in this tree's shape, for its
 # race and lifetime cases. Its build directory, build/tsan_mock/ (TSAN_MOCK_BUILD), is its own,
@@ -250,7 +246,7 @@ test_mock_loadable: lint_tests
 	rm -rf $(LOADABLE_HOST)/repository
 	./$(LOADABLE_HOST)/duckdb -unsigned -c "SET extension_directory = '$(LOADABLE_HOST)/repository'; INSTALL 'build/release/extension/$(EXT_NAME)/$(EXT_NAME).duckdb_extension'"
 	./$(LOADABLE_HOST)/duckdb -unsigned -c "SET extension_directory = '$(LOADABLE_HOST)/repository'; ATTACH '' AS rs (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, CLUSTER 'c')"
-	REDSHIFT_TEST_LOADABLE=1 $(RUN_SELECTED) ./$(LOADABLE_HOST)/$(TEST_PATH) "$(TESTS_BASE_DIRECTORY)mock/*$(PREVIEW_TESTS)"
+	REDSHIFT_TEST_LOADABLE=1 $(RUN_SELECTED) ./$(LOADABLE_HOST)/$(TEST_PATH) "$(TESTS_BASE_DIRECTORY)mock/*"
 
 # A hand copy of the pinned reldebug recipe
 # (third_party/extension-ci-tools/duckdb_extension.Makefile:190-193) with the flag its THREADSAN=1 adds (lines 154-156), which is
@@ -287,7 +283,7 @@ test_client_e2e: check_no_network lint_tests test_graph_check
 # tests in test/client/sql/. Builds the ODBC client with REDSHIFT_DRIVER=none, so it needs no
 # driver download or network; the graph check keeps the embedded build's fetch, embed and
 # download steps out of that build.
-# test_client runs them in each preview shape and test_client_shape in this tree's shape alone.
+# test_client runs them in each shape and test_client_shape in this tree's shape alone.
 # test_client_tsan runs the same tests once, in this tree's shape, on the thread-sanitized build, for the tests that drive the client from a second thread.
 test_client_shape: CLIENT_BUILD = release
 test_client_shape: CLIENT_CONFIG = Release
@@ -311,7 +307,7 @@ check_no_network:
 test_client test_client_tsan: check_no_network lint_tests test_graph_check
 test_client_shape: check_no_network lint_tests test_graph_check
 test_client:
-	$(call each_preview_shape,test_client_shape)
+	$(call each_shape,test_client_shape)
 
 test_client_shape test_client_tsan:
 	$(MAKE) $(CLIENT_BUILD) REDSHIFT_CLIENT=odbc REDSHIFT_DRIVER=none
@@ -320,7 +316,7 @@ test_client_shape test_client_tsan:
 	$(call build_suite,$(CLIENT_BUILD),$(CLIENT_CONFIG),redshift_client_tests)
 	bash $(PROJ_DIR)test/client/odbc/check-no-test-hooks.sh build/$(CLIENT_BUILD)
 	./build/$(CLIENT_BUILD)/extension/$(EXT_NAME)/redshift_client_tests -w NoTests
-	$(WITHOUT_TEST_VARIABLES) $(RUN_SELECTED) ./build/$(CLIENT_BUILD)/$(TEST_PATH) "$(TESTS_BASE_DIRECTORY)client/sql/*$(PREVIEW_TESTS)"
+	$(WITHOUT_TEST_VARIABLES) $(RUN_SELECTED) ./build/$(CLIENT_BUILD)/$(TEST_PATH) "$(TESTS_BASE_DIRECTORY)client/sql/*"
 
 # The driver's tests: the tool tests and the C++ tests in test/client/driver/, against the
 # embedded driver. Its only network access is one fetch of each locked release file (per Linux
@@ -462,26 +458,15 @@ tidy_client:
 # This adds them as a prerequisite of tidy-check, so `make tidy-check` and tidy_client cover
 # every file in src/. The extension needs it, since its sources are the ones in src/; it configures
 # build/tidy with the pinned recipe's own commands. Check it against those lines when the
-# vendored Makefile moves. It runs in the public shape (public_shape), so the extension's refusing
-# target-hook default, which the public tree ships and which lives directly in src/, is in its
-# compile database. In the full tree that is the copy's build/tidy, and the pinned recipe then
-# configures this tree's own for its check of src/'s subdirectories, which so covers the preview
-# implementations; in a tree without them the pinned configure finds build/tidy
-# current. The ODBC client's default, src/transport/odbc/accountless_settings.cpp, is in
-# neither check: this pass covers only the files directly in src/, and in the full tree the pinned
-# pass compiles the preview in its place, in tidy_client too.
-# `make public_shape PUBLIC_TARGET=tidy_client` checks it.
+# vendored Makefile moves. The pinned configure then finds build/tidy current. The ODBC
+# client's sources, under src/transport/odbc/, are not in this pass, which covers only the files
+# directly in src/; tidy_client checks them.
 tidy-check: tidy_top_level
-ifneq ($(PREVIEW_DIRS),)
-tidy_top_level:
-	$(MAKE) public_shape PUBLIC_TARGET=tidy_top_level
-else
 tidy_top_level:
 	mkdir -p ./build/tidy
 	cmake $(GENERATOR) $(BUILD_FLAGS) $(EXT_DEBUG_FLAGS) -DDISABLE_UNITY=1 -DCLANG_TIDY=1 -S $(DUCKDB_SRCDIR) -B build/tidy
 	cp duckdb/.clang-tidy build/tidy/.clang-tidy
 	cd build/tidy && python3 ../../duckdb/scripts/run-clang-tidy.py '$(PROJ_DIR)src/[^/]*\.cpp$$' -header-filter '$(PROJ_DIR)src/.*/' -quiet ${TIDY_THREAD_PARAMETER} ${TIDY_BINARY_PARAMETER} ${TIDY_PERFORM_CHECKS}
-endif
 
 # The driver loader's sources are only in the embedded ODBC build, which neither check above
 # configures. This is a hand copy of the pinned tidy-check recipe

@@ -253,10 +253,10 @@ TEST_CASE("A failed driver source logs nothing", "[odbc]") {
 	CHECK(fixture.log_sink->Lines().empty());
 }
 
-TEST_CASE("An ATTACH of a workgroup with no account that the target hook does not accept never calls the driver source",
+TEST_CASE("An ATTACH of a workgroup with no account other than the reserved one never calls the driver source",
           "[odbc]") {
-	// The attach refuses it in either build, before the client sees it: only a preview implementation
-	// accepts a workgroup with no account, and only the ones the target hook accepts.
+	// The attach refuses it before the client sees it: only the reserved workgroup is accepted with
+	// no account.
 	FakeDriverFixture fixture;
 	ExtensionDatabase database;
 

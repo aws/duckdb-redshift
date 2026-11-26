@@ -135,9 +135,10 @@ ATTACH OR REPLACE '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIA
 ----
 Invalid Configuration Error: Cannot attach rs_replace: Invalid ATTACH option 'HOSTNAME'
 
-# A replacement resolves its configuration again: one without a target is refused.
+# A replacement resolves its configuration again: one with DATABASE alone, which names no target, is
+# refused.
 statement error
-ATTACH OR REPLACE '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
+ATTACH OR REPLACE '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, DATABASE 'sales');
 ----
 Cannot attach rs_replace: Missing target
 
@@ -161,13 +162,13 @@ statement ok
 INSERT INTO replace_oids SELECT database_oid FROM duckdb_databases() WHERE database_name = 'rs_replace';
 
 # It returns the existing handle without running the attach callback, so the options it is given
-# are not checked: an unknown option, and a configuration with no target, are accepted and have no
-# effect.
+# are not checked: an unknown option, and a configuration with only DATABASE, which names no target,
+# are accepted and have no effect.
 statement ok
 ATTACH IF NOT EXISTS '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'wg', ACCOUNT_ID '012345678901', HOSTNAME 'example.com');
 
 statement ok
-ATTACH IF NOT EXISTS '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
+ATTACH IF NOT EXISTS '' AS rs_replace (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, DATABASE 'sales');
 
 statement ok
 INSERT INTO replace_oids SELECT database_oid FROM duckdb_databases() WHERE database_name = 'rs_replace';
@@ -187,27 +188,11 @@ DETACH rs_replace;
 # Target combinations.
 # ---------------------------------------------------------------------------
 
-# An ATTACH must name a target.
-statement error
-ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
-----
-Invalid Configuration Error: Cannot attach rs_bad: Missing target: give WORKGROUP with ACCOUNT_ID for a Serverless workgroup or CLUSTER for a provisioned cluster, or the endpoint as a redshift:// path
-
-statement error
-ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
-----
-Cannot attach rs_bad: Missing target
-
-# A DATABASE without a target is no target either.
+# A DATABASE alone names no target.
 statement error
 ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, DATABASE 'sales');
 ----
-Cannot attach rs_bad: Missing target
-
-statement error
-ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, DATABASE 'sales');
-----
-Cannot attach rs_bad: Missing target
+Invalid Configuration Error: Cannot attach rs_bad: Missing target: DATABASE (or DBNAME) needs a target. An ATTACH with none reaches Express, whose database is dev; leave it out, or give WORKGROUP with ACCOUNT_ID, CLUSTER, or the endpoint as a redshift:// path
 
 statement error
 ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'wg', ACCOUNT_ID '012345678901', CLUSTER 'c');
@@ -224,7 +209,7 @@ ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_
 ----
 Cannot attach rs_bad: Invalid value 'arn:aws:redshift-serverless:us-east-1:012345678901:workgroup/x' for parameter 'WORKGROUP'
 
-# This build's hook accepts no workgroup without ACCOUNT_ID.
+# A workgroup other than the reserved accountless one needs ACCOUNT_ID.
 statement error
 ATTACH '' AS rs_bad (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'wg');
 ----

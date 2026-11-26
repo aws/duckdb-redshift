@@ -9,10 +9,11 @@ query on data that Amazon Redshift can read outgrows the machine that runs DuckD
 runs the query on its own compute, and the result comes back to your DuckDB session to join with
 your local files.
 
-The extension connects to Amazon Redshift Serverless workgroups and provisioned clusters. You don't
-need to install a separate driver or driver manager, or configure an Open Database Connectivity
-(ODBC) data source, because the extension includes the official Amazon Redshift ODBC driver. It
-signs in with AWS Identity and Access Management (IAM) credentials and verifies server certificates.
+The extension connects to Redshift Serverless with express configuration, its default target, and
+to Amazon Redshift Serverless workgroups and provisioned clusters. You don't need to install a
+separate driver or driver manager, or configure an Open Database Connectivity (ODBC) data source,
+because the extension includes the official Amazon Redshift ODBC driver. It signs in with AWS
+Identity and Access Management (IAM) credentials and verifies server certificates.
 
 This project uses the DuckDB extension API and started from the [DuckDB extension template on
 GitHub](https://github.com/duckdb/extension-template). It's a separate project. The DuckDB
@@ -30,40 +31,53 @@ The following SQL statements register the AWS DuckDB extension repository by its
 install `redshift`.
 
 ```sql
-CREATE EXTENSION REPOSITORY aws.amazon.com;
+CREATE EXTENSION REPOSITORY IF NOT EXISTS aws.amazon.com;
 INSTALL redshift FROM aws.amazon.com;
 ```
 
 DuckDB saves the repository registration and its signing keys for your user, so you don't need to
-register it again in each session.
+register it again in each session. `IF NOT EXISTS` makes the statement safe to run again.
+
+If you installed the extension before, `INSTALL` keeps that release: take the new one first ([Taking
+a new release](docs/install.md#taking-a-new-release)).
 
 ### Connect and query
 
-Configure AWS credentials in the environment running DuckDB. For the required permissions, see
-[Authentication and IAM permissions](docs/authentication.md). In each DuckDB session, load the
-extension, attach a Serverless workgroup, and run a query. In the following SQL example, replace the
-workgroup name, account ID, and AWS Region with your own values.
+The quickest start is Redshift Serverless with express configuration (Express), the default target.
+In each DuckDB session, create a DuckDB secret from your AWS profile, attach Express, and run a
+query. Replace the profile name and AWS Region with your own.
 
 ```sql
-LOAD redshift FROM aws.amazon.com;
-ATTACH '' AS rs (TYPE redshift, WORKGROUP 'my-workgroup', ACCOUNT_ID '111122223333',
-    REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
+CREATE SECRET my_secret (TYPE aws, PROVIDER credential_chain, PROFILE 'my-profile', REGION 'us-east-1');
+ATTACH '' AS rs (TYPE redshift, SECRET my_secret);
 SELECT * FROM redshift_query('rs', 'SELECT current_user, version()');
 ```
+
+This `CREATE SECRET` loads the `aws` core extension, which loads this extension for the `ATTACH`, so
+no `LOAD` is needed. The `ATTACH` names no target, so it attaches Express in the secret's Region. Express
+connects to the `dev` database. For the required permissions, see [Authentication and IAM
+permissions](docs/authentication.md).
+
+- Use a profile that keeps its keys in `~/.aws/credentials`.
+- For IAM Identity Center, run `aws sso login --profile my-profile` and add `CHAIN 'sso'` to the
+  secret ([IAM Identity Center](docs/authentication.md#iam-identity-center)).
+- A profile that uses `credential_process` doesn't work in this secret. Name it with
+  `CREDENTIAL_PROVIDER profile` instead ([Named profile](#named-profile)).
 
 `rs` is the name of the handle that `ATTACH` creates. To run a statement on that Redshift target,
 pass the handle name and the SQL statement to `redshift_query`. It returns the results as a DuckDB
 table.
 
-This example uses the AWS default credential chain. For other credential sources, see [AWS
-credentials and the DuckDB `aws` extension](#aws-credentials-and-the-duckdb-aws-extension).
+For other credential sources, see [AWS credentials and the DuckDB `aws`
+extension](#aws-credentials-and-the-duckdb-aws-extension).
 
-You can also attach the workgroup by the endpoint the Redshift console shows, as a `redshift://` URI
-with an optional port and database. The extension takes the Region from the endpoint.
+To attach a workgroup of your own instead, replace the `ATTACH` with one that gives the endpoint the
+Redshift console shows, as a `redshift://` URI with an optional port and database. The extension
+takes the Region from the endpoint.
 
 ```sql
 ATTACH 'redshift://my-workgroup.111122223333.us-east-1.redshift-serverless.amazonaws.com/dev'
-    AS rs (TYPE redshift, CREDENTIAL_PROVIDER aws_default_chain);
+    AS rs (TYPE redshift, SECRET my_secret);
 ```
 
 For provisioned clusters and other ways to specify a target, see [Attaching to
@@ -119,6 +133,10 @@ SQL passed to `redshift_query`, and converts the results to DuckDB types. Each `
 of three AWS credential sources: the default credential chain, a named profile, or a DuckDB secret.
 Only the DuckDB-secret option requires the separate DuckDB `aws` extension.
 
+The default chain and a named profile need `LOAD redshift FROM aws.amazon.com;` first in each
+session. A DuckDB secret created with `PROVIDER credential_chain` needs no `LOAD`: it loads the
+`aws` core extension, which loads this extension. See [Loading](docs/install.md#loading).
+
 ### Default credential chain
 
 Use AWS credentials available through environment variables, files under `~/.aws`, or an instance or
@@ -149,7 +167,7 @@ ATTACH '' AS rs_secret (TYPE redshift, WORKGROUP 'my-workgroup', ACCOUNT_ID '111
     REGION 'us-east-1', SECRET my_secret);
 ```
 
-`CREATE SECRET` can come before or after `LOAD redshift FROM aws.amazon.com`. For more about
+For more about
 credential sources, the IAM actions that each target requires, and the resulting database user, see
 [Authentication and IAM permissions](docs/authentication.md).
 
@@ -161,7 +179,7 @@ The following table lists the documentation pages and what each one covers.
 |---|---|
 | [Installing the extension](docs/install.md) | Installing from the AWS DuckDB extension repository, loading, versions and new releases, building from source |
 | [Authentication and IAM permissions](docs/authentication.md) | Where the AWS credentials come from (`aws_default_chain`, a profile, a DuckDB secret), the IAM actions for each target, the database user |
-| [Attaching to Redshift](docs/attaching.md) | The ways to name a workgroup or cluster, the handle, sessions and `DETACH`, network and regions |
+| [Attaching to Redshift](docs/attaching.md) | The ways to name a workgroup, cluster or Express, the handle, sessions and `DETACH`, network and regions |
 | [ATTACH options](docs/attach-options.md) | Every option, the path forms and how options combine |
 | [Running queries](docs/querying.md) | `redshift_query`, parameters, row counts, `CONNECT` and `DISCONNECT`, auto-mounted catalogs, transactions, large results |
 | [Data types](docs/data-types.md) | How each Redshift type lands in DuckDB, and the differences to know about |

@@ -4,6 +4,7 @@
 list(
   APPEND
   REDSHIFT_CLIENT_TEST_SOURCES
+  test/client/odbc/accountless_settings_test.cpp
   test/client/odbc/buffer_ring_test.cpp
   test/client/odbc/bulk_fetch_test.cpp
   test/client/odbc/closed_state_test.cpp
@@ -175,16 +176,3 @@ list(APPEND REDSHIFT_CLIENT_TEST_SOURCES test/client/odbc/trust_store_export_tes
 if(NOT WIN32)
   list(APPEND REDSHIFT_CLIENT_TEST_SOURCES src/transport/odbc/trust_store_export.cpp)
 endif()
-
-# Which accountless-workgroup settings the build should compile, 1 for the preview's, for the files
-# whose cases depend on it. Worked out apart from redshift_select_hook, as the mock probe's is, so a
-# wrong selection fails a case instead of hiding one. Appended, after the properties set above.
-if(IS_DIRECTORY "${PROJECT_SOURCE_DIR}/src/preview")
-  set(redshift_test_accountless_preview 1)
-else()
-  set(redshift_test_accountless_preview 0)
-endif()
-set_property(
-  SOURCE test/client/odbc/connection_string_test.cpp test/client/odbc/refused_configuration_test.cpp
-  APPEND
-  PROPERTY COMPILE_DEFINITIONS REDSHIFT_TEST_ACCOUNTLESS_PREVIEW=${redshift_test_accountless_preview})

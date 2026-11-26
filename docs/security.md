@@ -15,6 +15,10 @@ To run SQL from less-trusted users or input:
   user may use.
 - Pass values to `redshift_query` in `params`, never by building the SQL text from input, and check
   any identifier you insert against a fixed list.
+- Treat what a query returns as input too, under the rule above. To use a returned value in another
+  statement, bind it through your DuckDB client API rather than writing it into any statement's
+  text: for `redshift_query`, a `?` in `params` (`params := [?]`), with the value passed when the
+  statement executes ([Parameters](querying.md#parameters)).
 
 ## TLS
 

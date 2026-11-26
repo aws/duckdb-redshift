@@ -49,20 +49,14 @@ struct TargetSettings {
 //! Throws InvalidInputException, before any driver call, for a refused region (ValidateRegion), a
 //! configuration with no target or one outside the enum, fields that do not fit its target, a
 //! workgroup, account, cluster, endpoint label, port or database value outside its rules, or a
-//! target this build has no settings for. Otherwise the target's settings, built only from values
+//! Serverless workgroup with no account and no endpoint label other than
+//! RESERVED_ACCOUNTLESS_WORKGROUP. Otherwise the target's settings, built only from values
 //! that passed.
 TargetSettings ResolveTarget(const RedshiftConfig &config);
 
 //! ResolveTarget's settings once ValidateRegion and then ValidateProfile have passed: the order in
 //! which a connect refuses its settings. Throws what the three throw.
 TargetSettings ValidateAndResolveTarget(const RedshiftConfig &config);
-
-//! The settings of a Serverless workgroup with no account and no endpoint label, which ResolveTarget
-//! asks for once the region, the fields and the workgroup name have passed. The public build's
-//! refuses every one with InvalidInputException; a build with a preview implementation reaches the
-//! ones the target hook accepts. A workgroup with an endpoint label never reaches it: ResolveTarget builds its
-//! host from the label, in every build.
-TargetSettings AccountlessWorkgroupSettings(const RedshiftConfig &config);
 
 //! The longest profile the driver uses as written: rsconnect.cpp parseConnectString copies Profile
 //! into a 256-byte buffer with rs_strncpy, so a longer name arrives cut to 255 bytes, not the

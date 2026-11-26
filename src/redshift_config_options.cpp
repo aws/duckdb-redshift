@@ -20,7 +20,7 @@
 
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/string_util.hpp"
-#include "redshift_target_hook.hpp"
+#include "redshift_transport.hpp"
 
 namespace duckdb {
 
@@ -185,7 +185,9 @@ RedshiftTarget ValidateRedshiftTarget(const RedshiftConfigOptions &options) {
 		return RedshiftTarget::SERVERLESS;
 	}
 	if (options.account_id.empty()) {
-		if (!AcceptsAccountlessWorkgroup(options.workgroup)) {
+		// Only the reserved workgroup is reached without an account, matched exactly: Serverless
+		// workgroup names are lowercase, and so is the reserved one.
+		if (options.workgroup != RESERVED_ACCOUNTLESS_WORKGROUP) {
 			ThrowMissing("ACCOUNT_ID", "WORKGROUP needs the 12-digit ID of the AWS account that owns the workgroup");
 		}
 		if (!options.database.empty()) {
@@ -211,8 +213,15 @@ string IamOnlyHint(const string &text) {
 	       "database user and password are not";
 }
 
+void ApplyTargetDefaults(RedshiftConfigOptions &options) {
+	if (!options.NamesTarget() && options.account_id.empty() && options.database.empty()) {
+		options.workgroup = RESERVED_ACCOUNTLESS_WORKGROUP;
+	}
+}
+
 RedshiftTarget ValidateRedshiftOptions(RedshiftConfigOptions &options) {
 	ValidateRedshiftConfig(options);
+	ApplyTargetDefaults(options);
 	const auto target = ValidateRedshiftTarget(options);
 	ValidateRedshiftAccountId(options.account_id);
 	return target;

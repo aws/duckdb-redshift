@@ -806,10 +806,9 @@ std::string VersionEndingIn(const std::string &last) {
 	return version.substr(0, version.rfind('.') + 1) + last;
 }
 
-//! A scratch project that includes the real sources.cmake, and the preview's where the tree has
-//! it, with WIN32 and CMAKE_SYSTEM_NAME set as a Windows configure sets them, or as this host does.
-//! It holds its own lock and lock.py, which a case may change, and prints the version and test
-//! sources it read.
+//! A scratch project that includes the real sources.cmake, with WIN32 and CMAKE_SYSTEM_NAME set as a Windows configure
+//! sets them, or as this host does. It holds its own lock and lock.py, which a case may change, and prints the version
+//! and test sources it read.
 class ScratchProject {
 public:
 	explicit ScratchProject(bool windows = true, bool with_python = true) {
@@ -821,9 +820,7 @@ public:
 		          "cmake_minimum_required(VERSION 3.5)\nproject(probe NONE)\n" +
 		              std::string(windows ? "set(WIN32 1)\nset(CMAKE_SYSTEM_NAME Windows)\n" : "") +
 		              std::string(with_python ? "find_package(Python3 COMPONENTS Interpreter)\n" : "") +
-		              "set(REDSHIFT_DRIVER none)\nset(REDSHIFT_PREVIEW ON)\ninclude(\"" + checkout +
-		              "/test/client/odbc/sources.cmake\")\n" + "include(\"" + checkout +
-		              "/test/preview/client/sources.cmake\" OPTIONAL)\n" +
+		              "set(REDSHIFT_DRIVER none)\ninclude(\"" + checkout + "/test/client/odbc/sources.cmake\")\n" +
 		              "message(STATUS \"locked [${redshift_locked_version}]\")\n"
 		              "message(STATUS \"sources [${REDSHIFT_CLIENT_TEST_SOURCES}]\")\n");
 	}
@@ -963,12 +960,8 @@ TEST_CASE("A Windows configure leaves out only the ODBC client test files test/R
 	// A file that opens a connection, directly or through redshift_query, connects through the fake
 	// on Windows too, unless it needs a POSIX facility, which the table names.
 	const std::regex connects(R"(\b(OpenConnection|OpenRedshiftConnection|redshift_query)\s*\()");
-	for (const std::string directory : {"test/client/odbc", "test/preview/client"}) {
+	for (const std::string directory : {"test/client/odbc"}) {
 		DIR *listing = opendir((std::string(REDSHIFT_SOURCE_DIR) + "/" + directory).c_str());
-		// Absent where the tree carries no preview tests.
-		if (listing == nullptr && directory == "test/preview/client") {
-			continue;
-		}
 		REQUIRE(listing != nullptr);
 		for (struct dirent *entry = readdir(listing); entry != nullptr; entry = readdir(listing)) {
 			const std::string name = entry->d_name;
@@ -1000,9 +993,8 @@ TEST_CASE("A Windows configure leaves out only the ODBC client test files test/R
 	CHECK(all.count("trust_store_windows_test.cpp") == 0);
 	CHECK(kept.count("load_only_refusal_test.cpp") == 1);
 	CHECK(all.count("load_only_refusal_test.cpp") == 0);
-	if (all.count("accountless_settings_test.cpp") == 1) {
-		CHECK(kept.count("accountless_settings_test.cpp") == 1);
-	}
+	CHECK(all.count("accountless_settings_test.cpp") == 1);
+	CHECK(kept.count("accountless_settings_test.cpp") == 1);
 }
 
 TEST_CASE("A Windows configure with the test-endpoint switch leaves out only the load-only build's refusals",
@@ -1032,14 +1024,9 @@ void WriteNestedProject(const std::string &root, const std::string &after) {
 	REQUIRE(symlink(extension.c_str(), (root + "/link").c_str()) == 0);
 	WriteFile(top + "/CMakeLists.txt", "cmake_minimum_required(VERSION 3.5)\nproject(top NONE)\nadd_subdirectory(\"" +
 	                                       root + "/link\" extension_build)\n");
-	// sources.cmake pairs a hook through CMakeLists.txt's redshift_select_hook, which this project
-	// lacks, so a stand-in appends the default, as a tree without a preview implementation compiles.
-	WriteFile(extension + "/CMakeLists.txt",
-	          "cmake_minimum_required(VERSION 3.5)\nproject(extension NONE)\nfunction(redshift_select_hook list)\n"
-	          "cmake_parse_arguments(HOOK \"\" \"DEFAULT;PREVIEW\" \"\" ${ARGN})\n"
-	          "set(${list} ${${list}} ${HOOK_DEFAULT} PARENT_SCOPE)\nendfunction()\n"
-	          "include(src/transport/odbc/sources.cmake)\n" +
-	              after);
+	WriteFile(extension + "/CMakeLists.txt", "cmake_minimum_required(VERSION 3.5)\nproject(extension NONE)\n"
+	                                         "include(src/transport/odbc/sources.cmake)\n" +
+	                                             after);
 }
 
 TEST_CASE("Only build/driver-e2e of the project may be configured with the test-endpoint switch", "[odbc]") {
@@ -1164,7 +1151,7 @@ TEST_CASE(
 		}
 		const auto sources = ConfiguredSources(ran.output);
 		CHECK(sources.count("trust_store_windows.cpp") == 1);
-		CHECK(sources.count("accountless_settings.cpp") == 1);
+		CHECK(sources.count("connection_settings.cpp") == 1);
 		CHECK(lines.size() == sources.size());
 		return lines;
 	};
@@ -1277,9 +1264,8 @@ TEST_CASE("make test_client runs the SQL tests without the end-to-end test varia
 	for (const auto name : duckdb::TEST_VARIABLES) {
 		unset_all += std::string(" -u ") + name;
 	}
-	// test_client runs test_client_shape in each preview shape's tree, the public shape's in a copy
-	// of the tree, so the recipe is dry-run by name here: this suite runs in both trees, and
-	// REDSHIFT_SOURCE_DIR is the one it was built from.
+	// test_client runs test_client_shape through public_shape, so the recipe is dry-run by name here;
+	// REDSHIFT_SOURCE_DIR is the tree this suite was built from.
 	auto ran = DryRun("test_client_shape");
 	INFO(ran.output);
 	REQUIRE(ExitStatus(ran) == 0);
@@ -1293,26 +1279,20 @@ TEST_CASE("make test_client runs the SQL tests without the end-to-end test varia
 	CHECK(sql_runs == std::vector<std::string> {unset_all});
 }
 
-//! The ODBC client's sources: every .cpp and .hpp in src/transport/odbc/, and the odbc_* hooks of a preview
-//! implementation where the tree carries one, each as "<directory>/<name>", sorted.
+//! The ODBC client's sources: every .cpp and .hpp in src/transport/odbc/, each as "<directory>/<name>",
+//! sorted.
 std::vector<std::string> OdbcClientSources(const std::string &root = REDSHIFT_SOURCE_DIR) {
 	std::vector<std::string> sources;
-	for (const std::string directory : {"src/transport/odbc", "src/preview"}) {
-		DIR *listing = opendir((root + "/" + directory).c_str());
-		// Absent where the tree carries no preview implementation.
-		if (listing == nullptr && directory == "src/preview") {
-			continue;
+	const std::string directory = "src/transport/odbc";
+	DIR *listing = opendir((root + "/" + directory).c_str());
+	REQUIRE(listing != nullptr);
+	for (struct dirent *entry = readdir(listing); entry != nullptr; entry = readdir(listing)) {
+		const std::string name = entry->d_name;
+		if (duckdb::StringUtil::EndsWith(name, ".cpp") || duckdb::StringUtil::EndsWith(name, ".hpp")) {
+			sources.push_back(directory + "/" + name);
 		}
-		REQUIRE(listing != nullptr);
-		for (struct dirent *entry = readdir(listing); entry != nullptr; entry = readdir(listing)) {
-			const std::string name = entry->d_name;
-			const bool code = duckdb::StringUtil::EndsWith(name, ".cpp") || duckdb::StringUtil::EndsWith(name, ".hpp");
-			if (code && (directory != "src/preview" || duckdb::StringUtil::StartsWith(name, "odbc_"))) {
-				sources.push_back(directory + "/" + name);
-			}
-		}
-		closedir(listing);
 	}
+	closedir(listing);
 	std::sort(sources.begin(), sources.end());
 	return sources;
 }
@@ -1380,7 +1360,6 @@ TEST_CASE("The loader scan finds each loader call in a planted source", "[odbc]"
 	REQUIRE(mkdir((tree.Path() + "/src").c_str(), 0700) == 0);
 	REQUIRE(mkdir((tree.Path() + "/src/transport").c_str(), 0700) == 0);
 	REQUIRE(mkdir((tree.Path() + "/src/transport/odbc").c_str(), 0700) == 0);
-	REQUIRE(mkdir((tree.Path() + "/src/preview").c_str(), 0700) == 0);
 	const std::vector<std::string> loader_calls {"LoadLibraryW(",
 	                                             "LoadLibraryExW (",
 	                                             "LoadPackagedLibrary(",

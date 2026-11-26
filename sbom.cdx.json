@@ -3173,15 +3173,15 @@
       "properties": [
         {
           "name": "source-commit",
-          "value": "0f00baadc6a743acdf5415e46be955f5bf2c5a9c"
+          "value": "cb2d1b3447b9ed8153b9dd40edcc93d5ded1a22d"
         }
       ],
       "type": "library",
-      "version": "v1.0.0"
+      "version": "v1.1.0"
     },
-    "timestamp": "2026-11-21T03:13:04Z"
+    "timestamp": "2026-11-26T00:02:11Z"
   },
-  "serialNumber": "urn:uuid:271ab739-521a-53dd-956e-b71e6dd10d5a",
+  "serialNumber": "urn:uuid:bff6610c-662b-55ed-b9a4-a8c8c66390c3",
   "specVersion": "1.5",
   "version": 1
 }

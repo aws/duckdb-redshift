@@ -14,10 +14,6 @@ set(REDSHIFT_ODBC_SOURCES
     src/transport/odbc/odbc_transport.cpp
     src/transport/odbc/text_forms.cpp
     src/transport/odbc/type_classification.cpp)
-# The settings of a Serverless workgroup named without an account: the public build's refusal, or
-# a preview implementation where the tree carries one (CMakeLists.txt, redshift_select_hook).
-redshift_select_hook(REDSHIFT_ODBC_SOURCES DEFAULT src/transport/odbc/accountless_settings.cpp PREVIEW
-                     src/preview/odbc_accountless_settings.cpp)
 # Finding the CA bundle reads the host's own configuration. Every resolver starts with the
 # SSL_CERT_FILE step; Linux and macOS then search their own platform's locations, Windows exports its
 # root store, and any other platform compiles trust_store_unsupported.cpp, which links and refuses

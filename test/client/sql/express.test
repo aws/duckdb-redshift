@@ -1,0 +1,88 @@
+# name: test/client/sql/express.test
+# description: live: each ATTACH form that reaches the Express workgroup, express-default, connects on the default credential chain to the same namespace as the same database user, in dev, and runs a query; a database it does not have fails with 3D000, and a profile that resolves nothing is refused at ATTACH
+# group: [sql]
+
+require-env REDSHIFT_TEST_CLIENT odbc
+
+# Live only (test/README.md, "Live variables"): it runs where REDSHIFT_TEST_LIVE_TARGET is express,
+# in REDSHIFT_TEST_LIVE_REGION, whose Express workgroup's long-form ARN is
+# REDSHIFT_TEST_LIVE_WORKGROUP_ARN, and needs a build with the embedded driver.
+require-env REDSHIFT_TEST_LIVE_TARGET express
+
+require-env REDSHIFT_TEST_LIVE_REGION
+
+require-env REDSHIFT_TEST_LIVE_WORKGROUP_ARN
+
+require redshift
+
+# The forms that name no account: no target, and WORKGROUP 'express-default'. Each ATTACH opens its
+# session, so each would fail here if it did not reach the workgroup.
+statement ok
+ATTACH '' AS rs_none (TYPE redshift, REGION '{REDSHIFT_TEST_LIVE_REGION}', CREDENTIAL_PROVIDER aws_default_chain);
+
+statement ok
+ATTACH '' AS rs_named (TYPE redshift, REGION '{REDSHIFT_TEST_LIVE_REGION}', CREDENTIAL_PROVIDER aws_default_chain, WORKGROUP 'express-default');
+
+# The forms that name it by its endpoint label, express: its endpoint and its long-form ARN.
+statement ok
+ATTACH 'redshift://express-default.express.{REDSHIFT_TEST_LIVE_REGION}.redshift-serverless.amazonaws.com' AS rs_uri (TYPE redshift, REGION '{REDSHIFT_TEST_LIVE_REGION}', CREDENTIAL_PROVIDER aws_default_chain);
+
+statement ok
+ATTACH '{REDSHIFT_TEST_LIVE_WORKGROUP_ARN}' AS rs_arn (TYPE redshift, CREDENTIAL_PROVIDER aws_default_chain);
+
+# A query runs on the handle that names no target, and its result keeps its type.
+query TI
+SELECT typeof(c), c FROM redshift_query('rs_none', 'SELECT 1') AS t(c);
+----
+INTEGER	1
+
+# Every form reaches the same namespace, as the same database user, in dev.
+query TTT
+SELECT n.db, n.ns = w.ns AND n.ns = u.ns AND n.ns = a.ns, n.usr = w.usr AND n.usr = u.usr AND n.usr = a.usr
+FROM redshift_query('rs_none', 'SELECT CAST(current_database() AS VARCHAR(128)) AS db, CAST(current_namespace AS VARCHAR(128)) AS ns, CAST(current_user AS VARCHAR(128)) AS usr') n,
+     redshift_query('rs_named', 'SELECT CAST(current_namespace AS VARCHAR(128)) AS ns, CAST(current_user AS VARCHAR(128)) AS usr') w,
+     redshift_query('rs_uri', 'SELECT CAST(current_namespace AS VARCHAR(128)) AS ns, CAST(current_user AS VARCHAR(128)) AS usr') u,
+     redshift_query('rs_arn', 'SELECT CAST(current_namespace AS VARCHAR(128)) AS ns, CAST(current_user AS VARCHAR(128)) AS usr') a;
+----
+dev	true	true
+
+query T
+SELECT * FROM redshift_query('rs_named', 'SELECT CAST(current_database() AS VARCHAR(128)) AS db');
+----
+dev
+
+# A session's state holds across the statements of one DuckDB connection on the handle that names
+# no target.
+statement ok
+SELECT * FROM redshift_query('rs_none', 'SET timezone TO ''America/New_York''');
+
+query T
+SELECT * FROM redshift_query('rs_none', 'SHOW timezone');
+----
+America/New_York
+
+# A database Express does not have, which only a path can name, fails at ATTACH with the
+# database-not-found message and SQLSTATE 3D000.
+statement error
+ATTACH 'redshift://express-default.express.{REDSHIFT_TEST_LIVE_REGION}.redshift-serverless.amazonaws.com/duckdb_redshift_test_no_such_database' AS rs_no_database (TYPE redshift, REGION '{REDSHIFT_TEST_LIVE_REGION}', CREDENTIAL_PROVIDER aws_default_chain);
+----
+<REGEX>:(?s)IO Error: Cannot attach rs_no_database: Could not connect to Redshift at [^\n]*database duckdb_redshift_test_no_such_database[^\n]*: the database was not found on the Redshift workgroup\.\nCheck DATABASE, or the database in the path, against the databases the workgroup has\.\nSQLSTATE: 3D000.*
+
+# A profile that resolves nothing fails the ATTACH that names no target, whose open finds no
+# credentials.
+statement error
+ATTACH '' AS rs_missing (TYPE redshift, REGION '{REDSHIFT_TEST_LIVE_REGION}', CREDENTIAL_PROVIDER profile, PROFILE 'duckdb-redshift-test-no-such-profile');
+----
+no usable AWS credentials were found through the AWS credential chain
+
+# A handle detached and attached again reaches the workgroup again, in a new session.
+statement ok
+DETACH rs_none;
+
+statement ok
+ATTACH '' AS rs_none (TYPE redshift, REGION '{REDSHIFT_TEST_LIVE_REGION}', CREDENTIAL_PROVIDER aws_default_chain);
+
+query T
+SELECT tz <> 'America/New_York' FROM redshift_query('rs_none', 'SHOW timezone') AS t(tz);
+----
+true

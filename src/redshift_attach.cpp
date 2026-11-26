@@ -194,8 +194,9 @@ RedshiftConfig ValidatedAttachConfig(ClientContext &context, RedshiftConfigOptio
 	const auto target = ValidateRedshiftOptions(resolved);
 	if (target == RedshiftTarget::UNSPECIFIED) {
 		throw InvalidConfigurationException(
-		    "Missing target: give WORKGROUP with ACCOUNT_ID for a Serverless workgroup or CLUSTER for a "
-		    "provisioned cluster, or the endpoint as a redshift:// path");
+		    "Missing target: DATABASE (or DBNAME) needs a target. An ATTACH with none reaches Express, whose "
+		    "database is dev; leave it out, or give WORKGROUP with ACCOUNT_ID, CLUSTER, or the endpoint as a "
+		    "redshift:// path");
 	}
 	if (!resolved.aws_secret.empty()) {
 		auto contents = ReadAwsSecret(context, resolved.aws_secret);

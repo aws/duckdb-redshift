@@ -154,7 +154,7 @@ credential chain reaches as the database user `REDSHIFT_TEST_LIVE_DEFAULT_USER`.
 `REDSHIFT_TEST_LIVE_PROFILE_USER`. `REDSHIFT_TEST_LIVE_WORKGROUP` and
 `REDSHIFT_TEST_LIVE_ACCOUNT_ID` name an account-backed Serverless workgroup in that region. The live
 tests here other than `credentials_empty_chain.test` attach to that workgroup, except the three
-`cluster_*.test` files.
+`cluster_*.test` files and `express.test`.
 `REDSHIFT_TEST_LIVE_CLUSTER` names a provisioned cluster in that region, which those three files, the
 session-ended case in `connection_loss_live_test.cpp` and the cases in
 `known_environment_live_test.cpp` connect to; the latter run on each target whose variables are set,
@@ -178,6 +178,13 @@ that key: `env -u LD_LIBRARY_PATH REDSHIFT_TEST_CLIENT=odbc bash test/run-select
 build/release/test/unittest test/client/sql/credentials_wrong_secret.test`.
 `cluster_wrong_secret.test` runs the same way with `REDSHIFT_TEST_LIVE_CLUSTER` in place of the
 workgroup's two variables.
+`express.test` runs instead against the Express workgroup, `express-default`, with
+`REDSHIFT_TEST_LIVE_TARGET=express`, `REDSHIFT_TEST_LIVE_REGION` naming its region and
+`REDSHIFT_TEST_LIVE_WORKGROUP_ARN` its long-form ARN,
+`arn:aws:redshift-serverless:<region>:<account>:workgroup/express/express-default`; with
+`REDSHIFT_TEST_LIVE_TARGET` set to anything else, or unset, it skips. It attaches by every form that
+reaches Express (no target, `WORKGROUP 'express-default'`, its `redshift://` endpoint and its ARN) on
+the default chain, reads only the session's own settings and writes nothing.
 `trust_unrelated_ca.test` runs instead in a process whose `SSL_CERT_FILE` names a CA that
 signed none of the endpoints, such as a new self-signed one, with
 `REDSHIFT_TEST_LIVE_UNRELATED_CA_REGION` naming the live region beside the workgroup's two

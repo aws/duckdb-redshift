@@ -1,12 +1,49 @@
 # Attaching to Redshift
 
 An `ATTACH` of `TYPE redshift` creates a *handle*: a name that [`redshift_query`](querying.md) and
-`CONNECT` send Redshift SQL through. The target, a Serverless workgroup or a provisioned cluster, is
-named either by its endpoint in the path or by options on an empty path. Each `ATTACH` names exactly
-one source of AWS credentials ([Authentication](authentication.md)). `ATTACH` statements written for
-DuckDB's `aws` extension are also accepted, for compatibility ([ATTACH
+`CONNECT` send Redshift SQL through. An `ATTACH` that names no target attaches [Redshift Serverless
+with express configuration](#redshift-serverless-with-express-configuration), the default target. To
+attach a Serverless workgroup or a provisioned cluster, name it by its endpoint in the path, or by
+options on an empty path. Each `ATTACH` names exactly one source of AWS credentials
+([Authentication](authentication.md)). `ATTACH` statements written for DuckDB's `aws` extension are
+also accepted, for compatibility ([ATTACH
 options](attach-options.md#attach-statements-written-for-the-aws-extension)). [ATTACH
 options](attach-options.md) lists every option and how they combine.
+
+## Redshift Serverless with express configuration
+
+Redshift Serverless with express configuration, Express for short, is the default target. It has one
+workgroup, `express-default`, in the account of your AWS credentials. Its database is `dev`; on an
+empty path it takes no `DATABASE`. To read other data, such as the AWS Glue Data Catalog, use a [three-part
+name](querying.md#three-part-names-and-auto-mounted-catalogs).
+
+To attach Express, leave out the target, or give `WORKGROUP 'express-default'` without `ACCOUNT_ID`:
+
+```sql
+-- No target
+ATTACH '' AS rs (TYPE redshift, REGION 'us-east-1', CREDENTIAL_PROVIDER aws_default_chain);
+
+-- No target, in the secret's region
+ATTACH '' AS rs_secret (TYPE redshift, SECRET my_secret);
+
+-- The workgroup by name
+ATTACH '' AS rs_named (TYPE redshift, WORKGROUP 'express-default', REGION 'us-east-1',
+    CREDENTIAL_PROVIDER aws_default_chain);
+```
+
+- To leave out the target, give none of `WORKGROUP`, `CLUSTER`, `ACCOUNT_ID` and `DATABASE`.
+  `DATABASE` alone or `ACCOUNT_ID` alone is refused.
+- The name must be exactly `express-default`, in lower case. With `ACCOUNT_ID`, it names an ordinary
+  workgroup in that account, not Express.
+- With `SECRET` and no `REGION`, Express is attached in the secret's region. Otherwise give `REGION`.
+- You can also attach Express by its endpoint or its ARN:
+  - `redshift://express-default.express.<region>.redshift-serverless.amazonaws.com`
+  - `arn:aws:redshift-serverless:<region>:<account>:workgroup/express/express-default`
+
+  The ARN's account is checked but not used. Your credentials decide the account.
+- Express does not run in your VPC. The host DuckDB runs on needs outbound access to its endpoint on
+  TCP port 5439, and to `redshift-serverless.<region>.amazonaws.com` over HTTPS for its credentials.
+- For the IAM actions Express needs, see [IAM permissions](authentication.md#iam-permissions).
 
 ## By endpoint
 

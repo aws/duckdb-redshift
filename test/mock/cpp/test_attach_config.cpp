@@ -16,7 +16,8 @@
 #include "duckdb/common/sql_identifier.hpp"
 #include "duckdb/common/string_util.hpp"
 #include "redshift_extension.hpp"
-#include "redshift_target_hook.hpp"
+#include "redshift_transport.hpp"
+#include "redshift_config_options.hpp"
 #include "aws_secret_stand_ins.hpp"
 #include "test_log_storage.hpp"
 #include "test_util.hpp"
@@ -129,8 +130,8 @@ const char *const MISSING_PROFILE =
 const char *const PROFILE_WITHOUT_PROFILE_PROVIDER =
     "Invalid parameter 'PROFILE': it is only valid with CREDENTIAL_PROVIDER profile";
 const char *const MISSING_TARGET =
-    "Missing target: give WORKGROUP with ACCOUNT_ID for a Serverless workgroup or CLUSTER "
-    "for a provisioned cluster, or the endpoint as a redshift:// path";
+    "Missing target: DATABASE (or DBNAME) needs a target. An ATTACH with none reaches Express, whose database is "
+    "dev; leave it out, or give WORKGROUP with ACCOUNT_ID, CLUSTER, or the endpoint as a redshift:// path";
 const char *const MISSING_ACCOUNT =
     "Missing required parameter 'ACCOUNT_ID': WORKGROUP needs the 12-digit ID of the AWS account that owns the "
     "workgroup";
@@ -175,13 +176,16 @@ TEST_CASE("options alone are the whole configuration, field by field", "[attach]
 
 TEST_CASE("every target combination", "[attach][config]") {
 	Fixture f;
-	CHECK(f.Refusal(Chain({})) == MISSING_TARGET);
+	// No target at all is the reserved accountless workgroup (test_accountless_workgroup.cpp); a
+	// DATABASE alone names none, nor does DBNAME, which the ATTACH folds into DATABASE first.
+	CHECK(f.Resolve(Chain({})).workgroup == RESERVED_ACCOUNTLESS_WORKGROUP);
 	CHECK(f.Refusal(Chain({{"DATABASE", "d"}})) == MISSING_TARGET);
+	CHECK(f.Refusal(Chain({{"DBNAME", "d"}})) == MISSING_TARGET);
 	CHECK(f.Refusal(Chain({{"WORKGROUP", "wg"}, {"ACCOUNT_ID", ACCOUNT}, {"CLUSTER", "c"}})) == BOTH_TARGETS);
 	CHECK(f.Refusal(Chain({{"WORKGROUP", "wg"}, {"CLUSTER", "c"}})) == BOTH_TARGETS);
 	CHECK(f.Refusal(Chain({{"ACCOUNT_ID", ACCOUNT}})) == ACCOUNT_WITHOUT_WORKGROUP);
 	CHECK(f.Refusal(Chain({{"ACCOUNT_ID", ACCOUNT}, {"CLUSTER", "c"}})) == ACCOUNT_WITHOUT_WORKGROUP);
-	// This build's hook accepts no workgroup without ACCOUNT_ID, with or without DATABASE.
+	// Only the reserved workgroup is accepted without ACCOUNT_ID, with or without DATABASE.
 	CHECK(f.Refusal(Chain({{"WORKGROUP", "wg"}})) == MISSING_ACCOUNT);
 	CHECK(f.Refusal(Chain({{"WORKGROUP", "wg"}, {"DATABASE", "d"}})) == MISSING_ACCOUNT);
 	for (auto arn : {"arn:aws:redshift-serverless:us-east-1:012345678901:workgroup/abc", "ARN:x"}) {
@@ -736,11 +740,12 @@ TEST_CASE("a path that names the target is its only source", "[attach][config][p
 	CHECK(f.Refusal({}, nullptr, LONG_ARN) == MISSING_CREDENTIAL_PROVIDER);
 }
 
-TEST_CASE("a workgroup named without an account still needs ACCOUNT_ID or the build's hook", "[attach][config][path]") {
+TEST_CASE("a workgroup named without an account still needs ACCOUNT_ID unless it is the reserved one",
+          "[attach][config][path]") {
 	Fixture f;
-	// The labelled endpoint comes only from a path; WORKGROUP alone has no label to give, and no
-	// build's hook accepts this name.
-	REQUIRE_FALSE(AcceptsAccountlessWorkgroup("wg-a"));
+	// The labelled endpoint comes only from a path; WORKGROUP alone has no label to give, and this
+	// name is not the reserved one.
+	REQUIRE(string("wg-a") != RESERVED_ACCOUNTLESS_WORKGROUP);
 	CHECK(f.Refusal(Chain({{"WORKGROUP", "wg-a"}})).find("Missing required parameter 'ACCOUNT_ID'") == 0);
 }
 
@@ -800,7 +805,7 @@ TEST_CASE("SECRET names an aws or s3 secret, and gives the AWS credentials alone
 	// The rules every configuration shares are checked before the AWS secret is read: these name one
 	// that does not exist, and are refused for their own reason.
 	CHECK(f.Refusal(RegionAnd({{"CLUSTER", "c"}, {"PROFILE", "p"}}), "nope") == PROFILE_WITHOUT_PROFILE_PROVIDER);
-	CHECK(f.Refusal(RegionAnd({}), "nope") == MISSING_TARGET);
+	CHECK(f.Refusal(RegionAnd({{"DATABASE", "d"}}), "nope") == MISSING_TARGET);
 	CHECK(f.Refusal(RegionAnd({{"CLUSTER", "c"}}), "nope") == SECRET_NOT_FOUND);
 }
 

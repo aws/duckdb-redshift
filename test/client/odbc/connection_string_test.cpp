@@ -17,7 +17,6 @@
 #include "duckdb/main/database.hpp"
 #include "odbc/connection_settings.hpp"
 #include "redshift_extension.hpp"
-#include "settings_shape.hpp"
 #include "thrown.hpp"
 
 #include <algorithm>
@@ -792,7 +791,7 @@ TEST_CASE("A region outside the allowlist is refused", "[odbc]") {
 TEST_CASE("ResolveTarget refuses a region outside the allowlist, with an account or without one", "[odbc]") {
 	auto config = Config("us-east-1.evil.example", "");
 	CHECK(Capture([&] { ResolveTarget(config); }) == RegionRefusal());
-	// Before a workgroup with no account is looked up, in either build.
+	// Before a workgroup with no account is looked up.
 	config.account_id.clear();
 	CHECK(Capture([&] { ResolveTarget(config); }) == RegionRefusal());
 }
@@ -857,8 +856,8 @@ TEST_CASE("No accepted profile changes a setting the client fixes", "[odbc]") {
 
 TEST_CASE("Every target the client reaches sends DisableCache=true exactly once", "[odbc]") {
 	// The account-backed workgroup and the cluster, each in two regions, with a profile and with a
-	// database, a labelled workgroup endpoint and a cluster endpoint; the accountless one is tested with
-	// the preview implementation, and a target added later joins this list.
+	// database, a labelled workgroup endpoint and a cluster endpoint; the accountless one is tested in
+	// accountless_settings_test.cpp, and a target added later joins this list.
 	for (const auto &config :
 	     {Config("us-east-1", ""), Config("eu-west-1", ""), Config("us-east-1", "analytics"),
 	      ConfigWithDatabase("sales"), ClusterConfig("us-east-1"), ClusterConfig("eu-west-1", "analytics"),
@@ -1043,15 +1042,6 @@ TEST_CASE("A database over 127 bytes, or one the driver would not use as written
 		CHECK(Capture([&] { BuildConnectionString(ConfigWithDatabase(database), TrustSource {TRUST_PATH}); }) ==
 		      DatabaseRefusal("holds '}', which ends a brace-quoted value"));
 	}
-}
-
-TEST_CASE("Without the preview settings, a Serverless workgroup with no account is refused",
-          redshift_test::PUBLIC_SETTINGS_TAGS) {
-	auto config = Config("us-east-1", "");
-	config.account_id.clear();
-	CHECK(Capture([&] { BuildConnectionString(config, TrustSource {TRUST_PATH}); }) ==
-	      Thrown {ExceptionType::INVALID_INPUT,
-	              "Invalid Redshift target: a Serverless workgroup needs the account that owns it"});
 }
 
 TEST_CASE("The connection string is refused for no target, naming no value", "[odbc]") {
@@ -1326,7 +1316,7 @@ TEST_CASE("A labelled workgroup endpoint connects to exactly its host, in every 
 	CHECK(settings.hints.resumes_when_idle);
 	CHECK(settings.hints.permission == "Grant it redshift-serverless:GetCredentials on "
 	                                   "arn:aws:redshift-serverless:<region>:<account>:workgroup/lbl/wg-a; a workgroup "
-	                                   "may need further IAM actions.");
+	                                   "may need further IAM actions, such as redshift-serverless:DbConnect.");
 	CHECK(settings.hints.availability ==
 	      "Check the region and the endpoint, and that this host can resolve and reach it.");
 	// The usual Serverless settings, with the host the endpoint names and the caller's database.
@@ -1492,9 +1482,9 @@ TEST_CASE("A cluster endpoint's label and port go together, and a workgroup endp
 	}
 }
 
-TEST_CASE("A workgroup with no account and no label still reaches only the build's accountless settings", "[odbc]") {
+TEST_CASE("A workgroup with no account and no label still reaches only the accountless settings", "[odbc]") {
 	auto config = LabelledConfig("");
-	// The public build refuses every one, and no preview implementation accepts this one.
+	// The accountless settings refuse every workgroup but the reserved one.
 	CHECK_THROWS_AS(ResolveTarget(config), InvalidInputException);
 }
 
@@ -1688,8 +1678,8 @@ TEST_CASE("A port is refused for a target whose port is not the user's", "[odbc]
 	auto cluster = ClusterConfig("us-east-1");
 	cluster.endpoint_port = 5439;
 	CHECK(Capture([&] { BuildConnectionString(cluster, TrustSource {TRUST_PATH}); }) == refusal);
-	// A workgroup with neither account nor label goes to the target hook's settings: refused
-	// by its hook in this build.
+	// A workgroup with neither account nor label is refused any port before its settings are built
+	// (RefuseUnusableWorkgroupPort).
 	auto accountless = LabelledConfig("");
 	accountless.endpoint_port = 5440;
 	CHECK(Capture([&] { BuildConnectionString(accountless, TrustSource {TRUST_PATH}); }).type ==

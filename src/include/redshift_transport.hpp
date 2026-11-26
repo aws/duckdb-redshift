@@ -57,12 +57,19 @@ enum class RedshiftTarget : uint8_t {
 	//! target fails closed.
 	UNSPECIFIED,
 	//! A Redshift Serverless workgroup: `workgroup`, with `account_id`, or without one either
-	//! with `endpoint_label` or as one the target hook accepts; and no `cluster`.
+	//! with `endpoint_label` or as RESERVED_ACCOUNTLESS_WORKGROUP; and no `cluster`.
 	SERVERLESS,
 	//! A provisioned Redshift cluster: `cluster`, and no `workgroup` or `account_id`; with
 	//! `endpoint_label` and `endpoint_port` for a cluster endpoint, or with neither.
 	PROVISIONED
 };
+
+//! The reserved accountless Serverless workgroup, Redshift Serverless Express's, the only one reached
+//! without an account. It crosses the interface as SERVERLESS with this workgroup, an empty
+//! account_id and an empty database, which the client's settings fix to dev. Both sides use it:
+//! above, to accept it without ACCOUNT_ID and to give it to an ATTACH that names no target; below,
+//! to build its host and to refuse any other accountless workgroup.
+constexpr const char *RESERVED_ACCOUNTLESS_WORKGROUP = "express-default";
 
 //! Resolved connection configuration, assembled above the interface from the
 //! ATTACH options and path, and consumed below it.
@@ -95,13 +102,13 @@ struct RedshiftConfig {
 	//! SERVERLESS: the workgroup name. Empty otherwise.
 	string workgroup;
 	//! SERVERLESS: the 12-digit AWS account ID that owns the workgroup, as text so a
-	//! leading zero survives. Empty for a workgroup named without an account (one the target hook
-	//! accepts, or one with `endpoint_label`) and for any other target.
+	//! leading zero survives. Empty for a workgroup named without an account
+	//! (RESERVED_ACCOUNTLESS_WORKGROUP, or one with `endpoint_label`) and for any other target.
 	string account_id;
 	//! PROVISIONED: the cluster identifier. Empty otherwise.
 	string cluster;
-	//! The database to connect to. Empty means `dev`. Must be empty for a workgroup the target hook
-	//! accepts; a workgroup with `endpoint_label` takes one.
+	//! The database to connect to. Empty means `dev`. Must be empty for
+	//! RESERVED_ACCOUNTLESS_WORKGROUP; a workgroup with `endpoint_label` takes one.
 	string database;
 	//! The second label of the endpoint host an ATTACH path named, for
 	//!   * SERVERLESS with no `account_id`: a workgroup endpoint that carries no account,
@@ -113,7 +120,7 @@ struct RedshiftConfig {
 	//! Empty otherwise, as for a cluster named by `cluster` alone. Not credential material.
 	string endpoint_label;
 	//! The port of the endpoint the connection goes to. SERVERLESS: the workgroup endpoint's port, from
-	//! a path, 0 meaning 5439; never for a workgroup the target hook accepts. PROVISIONED with
+	//! a path, 0 meaning 5439; never for RESERVED_ACCOUNTLESS_WORKGROUP. PROVISIONED with
 	//! `endpoint_label`: the cluster endpoint's port, from a path, else Redshift's default,
 	//! 5439. 0 for a cluster named by `cluster` alone, whose port the driver looks up. Not credential
 	//! material.

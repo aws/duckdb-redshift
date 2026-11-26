@@ -61,7 +61,9 @@ ATTACH '' AS rs (TYPE redshift, WORKGROUP 'my-workgroup', ACCOUNT_ID '1111222233
   expire, the next connection fails; create the secret again.
 - Without `REGION` or an endpoint path, the region is the secret's own `REGION`, which the `aws`
   extension may have taken from the environment or a profile and which may not be the target's. Give
-  `REGION` with `WORKGROUP` or `CLUSTER`.
+  `REGION` with `WORKGROUP` or `CLUSTER`. An `ATTACH` with only `SECRET` attaches [Redshift
+  Serverless with express configuration](attaching.md#redshift-serverless-with-express-configuration)
+  in the secret's region.
 
 ## IAM Identity Center
 
@@ -91,7 +93,8 @@ The AWS identity needs these actions for each kind of target:
 | Target | Actions and resources |
 |---|---|
 | Serverless workgroup | `redshift-serverless:GetCredentials` on `arn:aws:redshift-serverless:<region>:<account>:workgroup/<workgroup-id>` |
-| Labelled Serverless workgroup endpoint | `redshift-serverless:GetCredentials` on `arn:aws:redshift-serverless:<region>:<account>:workgroup/<label>/<workgroup>`; such an endpoint may need further IAM actions |
+| Labelled Serverless workgroup endpoint | `redshift-serverless:GetCredentials` on `arn:aws:redshift-serverless:<region>:<account>:workgroup/<label>/<workgroup>`; such an endpoint may need further IAM actions, such as `redshift-serverless:DbConnect` |
+| Redshift Serverless with express configuration (Express) | `redshift-serverless:GetCredentials` and `redshift-serverless:DbConnect` on `arn:aws:redshift-serverless:<region>:<account>:workgroup/express/express-default`. `<account>` is your credentials' account |
 | Provisioned cluster, attached by its endpoint | `redshift:GetClusterCredentialsWithIAM` on `arn:aws:redshift:<region>:<account>:dbname:<cluster>/<database>` |
 | Provisioned cluster, attached by `CLUSTER` | `redshift:DescribeClusters` on the cluster, and `redshift:GetClusterCredentialsWithIAM` as above |
 

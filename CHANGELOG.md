@@ -5,6 +5,16 @@ first. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each release lists its breaking
 changes, features and fixes.
 
+## v1.1.0 - 2026-11-26
+
+### Features
+
+- Attach Redshift Serverless with express configuration without naming a target: `ATTACH '' AS rs (TYPE redshift, SECRET my_secret)` reaches Express in the region, through its workgroup `express-default`, whose database is `dev`; `WORKGROUP 'express-default'` without `ACCOUNT_ID` reaches it too.
+
+### Fixes
+
+- A connect that IAM refuses on a labelled Serverless workgroup endpoint, such as Redshift Serverless with express configuration attached by its ARN or `redshift://` endpoint, now says it may need `redshift-serverless:DbConnect` as well as `redshift-serverless:GetCredentials`.
+
 ## v1.0.0 - 2026-11-21
 
 ### Features

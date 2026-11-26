@@ -90,15 +90,23 @@ constexpr RedshiftConfigParameter REDSHIFT_CONFIG_PARAMETERS[] = {
 //! can repeat (at most 255 bytes, no control byte or '}', no leading or trailing space), or
 //! CREDENTIAL_PROVIDER, aws_default_chain or profile (ASCII case-insensitive, lowercased in place),
 //! with PROFILE exactly when it is profile; beside SECRET, both are refused. REGION is given, except
-//! with SECRET, where the ATTACH then takes the AWS secret's. Then the target rules, which say which
-//! settings go together, not what each value may hold: WORKGROUP and CLUSTER are not both given,
-//! ACCOUNT_ID goes only with WORKGROUP, WORKGROUP is a name rather than an ARN, and a WORKGROUP without
-//! ACCOUNT_ID needs an endpoint label from the path or the accountless-workgroup hook, which then
-//! refuses DATABASE. Last, an ACCOUNT_ID of exactly 12 ASCII digits, refused without repeating the
-//! value (the client checks it again at connect). Returns the target, UNSPECIFIED when the options
-//! name none, which ResolveRedshiftAttachConfig refuses; otherwise throws an
-//! InvalidConfigurationException that names the option. Reads nothing, the AWS secret included.
+//! with SECRET, where the ATTACH then takes the AWS secret's. Then ApplyTargetDefaults, then the
+//! target rules, which say which settings go together, not what each value may hold: WORKGROUP and
+//! CLUSTER are not both given, ACCOUNT_ID goes only with WORKGROUP, WORKGROUP is a name rather than an
+//! ARN, and a WORKGROUP without ACCOUNT_ID needs an endpoint label from the path or must be exactly
+//! RESERVED_ACCOUNTLESS_WORKGROUP (redshift_transport.hpp), which then refuses DATABASE. Last, an
+//! ACCOUNT_ID of exactly 12 ASCII digits, refused without repeating the value (the client checks it
+//! again at connect). Returns the target, UNSPECIFIED when the options name none, which
+//! ResolveRedshiftAttachConfig refuses; otherwise throws an InvalidConfigurationException that
+//! names the option. Reads nothing, the AWS secret included.
 RedshiftTarget ValidateRedshiftOptions(RedshiftConfigOptions &options);
+
+//! The target an ATTACH reaches when it names none: with no WORKGROUP, CLUSTER, ACCOUNT_ID or
+//! DATABASE, WORKGROUP becomes RESERVED_ACCOUNTLESS_WORKGROUP, as if the ATTACH gave it. Any other
+//! options are left unchanged, so DATABASE alone is still refused for naming no target, and ACCOUNT_ID
+//! alone as valid only with WORKGROUP.
+//! ValidateRedshiftOptions applies it before the target rules.
+void ApplyTargetDefaults(RedshiftConfigOptions &options);
 
 //! The hint that ends the refusal of a CREDENTIAL_PROVIDER value or an ATTACH option name asking for a
 //! sign-in other than IAM, such as one of the Redshift driver's own sign-in plugins or a database

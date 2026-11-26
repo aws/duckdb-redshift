@@ -340,6 +340,37 @@ TargetSettings AccountWorkgroupSettings(const RedshiftConfig &config) {
 	return settings;
 }
 
+//! The settings of a Serverless workgroup with no account and no endpoint label, which ResolveTarget
+//! asks for once the region, the fields and the workgroup name have passed: the Express workgroup's
+//! host and settings for RESERVED_ACCOUNTLESS_WORKGROUP, and InvalidInputException for any other. A
+//! workgroup with an endpoint label never reaches it: ResolveTarget builds its host from the label.
+TargetSettings AccountlessWorkgroupSettings(const RedshiftConfig &config) {
+	if (config.workgroup != RESERVED_ACCOUNTLESS_WORKGROUP) {
+		// Before any driver call, naming the reserved workgroup but not the value given.
+		throw InvalidInputException("Invalid Redshift target: the only Serverless workgroup reached without an account "
+		                            "is the express workgroup, %s",
+		                            RESERVED_ACCOUNTLESS_WORKGROUP);
+	}
+	if (!config.database.empty()) {
+		// Its settings fix the database to dev, so one given is refused, not ignored.
+		throw InvalidInputException(
+		    "Invalid Redshift target: a Serverless workgroup without an account takes no database, as its settings "
+		    "fix it");
+	}
+	TargetSettings settings;
+	// The express label in the account's place, as a labelled workgroup endpoint's host has it. ResolveTarget
+	// has allowlisted the region, so it is safe to paste in.
+	settings.host =
+	    string(RESERVED_ACCOUNTLESS_WORKGROUP) + ".express." + config.region + ".redshift-serverless.amazonaws.com";
+	settings.workgroup = RESERVED_ACCOUNTLESS_WORKGROUP;
+	settings.database = "dev";
+	settings.hints.permission = "Grant it redshift-serverless:GetCredentials and redshift-serverless:DbConnect on "
+	                            "arn:aws:redshift-serverless:<region>:<account>:workgroup/express/<workgroup>.";
+	settings.hints.availability = "Redshift Serverless with express configuration may not be available in this region; "
+	                              "check that REGION names the region your Express workgroup is in.";
+	return settings;
+}
+
 //! The settings of a workgroup endpoint that carries no account,
 //! `<workgroup>.<label>.<region>.redshift-serverless.amazonaws.com`, which a redshift:// URI or a
 //! long-form workgroup ARN named: an account-backed workgroup's host with the label in the account's
@@ -362,7 +393,8 @@ TargetSettings LabelledWorkgroupSettings(const RedshiftConfig &config) {
 	settings.database = DatabaseOrDefault(config.database);
 	settings.hints.permission = "Grant it redshift-serverless:GetCredentials on "
 	                            "arn:aws:redshift-serverless:<region>:<account>:workgroup/" +
-	                            label + "/" + config.workgroup + "; a workgroup may need further IAM actions.";
+	                            label + "/" + config.workgroup +
+	                            "; a workgroup may need further IAM actions, such as redshift-serverless:DbConnect.";
 	// Names no cause: a host name that does not resolve can be a resolver's wrong answer as well as a missing
 	// workgroup.
 	settings.hints.availability = "Check the region and the endpoint, and that this host can resolve and reach it.";
@@ -370,7 +402,7 @@ TargetSettings LabelledWorkgroupSettings(const RedshiftConfig &config) {
 }
 
 //! A workgroup endpoint's port, from 1 to 65535, for a workgroup with an account or a label; the
-//! target hook's settings fix their own. A cluster endpoint's port is checked with
+//! reserved accountless workgroup's settings fix their own. A cluster endpoint's port is checked with
 //! its label (ValidateClusterEndpoint), and a cluster named alone takes none (FindInconsistentTargetReason).
 void RefuseUnusableWorkgroupPort(const RedshiftConfig &config) {
 	if (config.target != RedshiftTarget::SERVERLESS || config.endpoint_port == 0) {
@@ -485,11 +517,11 @@ TargetSettings ResolveTarget(const RedshiftConfig &config) {
 	}
 	ValidateServerlessNames(config);
 	RefuseUnusableWorkgroupPort(config);
-	// A labelled endpoint names its host, so it needs no build hook; a bare accountless workgroup does.
+	// A labelled endpoint names its host; a bare accountless workgroup gets the reserved one's.
 	auto settings = !config.account_id.empty()       ? AccountWorkgroupSettings(config)
 	                : !config.endpoint_label.empty() ? LabelledWorkgroupSettings(config)
 	                                                 : AccountlessWorkgroupSettings(config);
-	// Set here from the target, for all three forms, so no settings hook can change which targets
+	// Set here from the target, for all three forms, so no form's settings can change which targets
 	// resume.
 	settings.hints.noun = "workgroup";
 	settings.hints.resumes_when_idle = true;
